@@ -7,14 +7,14 @@ use crate::text::TextEngine;
 
 /// Series colors, in order, when neither the Series nor `chart-colors` sets one.
 pub(crate) const PALETTE: [Color; 8] = [
-    Color(0x25, 0x63, 0xEB, 255),
-    Color(0x16, 0xA3, 0x4A, 255),
-    Color(0xF5, 0x9E, 0x0B, 255),
-    Color(0xDC, 0x26, 0x26, 255),
-    Color(0x7C, 0x3A, 0xED, 255),
-    Color(0x08, 0x91, 0xB2, 255),
-    Color(0xDB, 0x27, 0x77, 255),
-    Color(0x65, 0xA3, 0x0D, 255),
+    Color(0x1D, 0x4E, 0xD8, 255),
+    Color(0x0D, 0x94, 0x88, 255),
+    Color(0xD9, 0x77, 0x06, 255),
+    Color(0x64, 0x74, 0x8B, 255),
+    Color(0x4F, 0x46, 0xE5, 255),
+    Color(0xBE, 0x12, 0x3C, 255),
+    Color(0x15, 0x80, 0x3D, 255),
+    Color(0x03, 0x69, 0xA1, 255),
 ];
 /// Office gapWidth: the space between bar clusters, as a share of one bar.
 const GAP: f32 = 0.8;
@@ -269,9 +269,10 @@ impl Painter<'_> {
         self.items.push(item);
         Ok(rect)
     }
-    fn fill(&mut self, id: String, rect: Rect, color: Color) {
+    fn fill_rounded(&mut self, id: String, rect: Rect, color: Color, radius: f32) {
         let mut item = self.part(id, rect, Draw::Box);
         item.fill = color;
+        item.radius = radius.min(rect.width.min(rect.height) / 2.0).max(0.0);
         self.items.push(item);
     }
     fn line(&mut self, id: String, (x1, y1): (f32, f32), (x2, y2): (f32, f32), color: Color) {
@@ -352,10 +353,10 @@ pub(crate) fn place(
     style.line_height = (style.size * 1.3).round().max(1.0);
     style.align = Align::Left;
     let (size, lh) = (style.size, style.line_height);
-    let gap = (size * 0.4).round();
+    let gap = (size * 0.45).round();
     let pad = (size * 0.5).round().max(4.0);
-    let grid_color = faded(style.color, 0.15);
-    let axis_color = faded(style.color, 0.35);
+    let grid_color = faded(style.color, 0.12);
+    let axis_color = faded(style.color, 0.28);
     let mut p = Painter {
         parent: item,
         style: style.clone(),
@@ -424,6 +425,11 @@ pub(crate) fn place(
                     extent = (extent.0.min(v), extent.1.max(v));
                 }
             }
+        }
+        if let Some(t) = chart.target
+            && chart.stack != Stack::Percent
+        {
+            extent = (extent.0.min(t), extent.1.max(t));
         }
         let bounds = if chart.stack == Stack::Percent {
             (Some(0.0), Some(1.0), None)
@@ -684,7 +690,7 @@ fn legend(
             l.stroke_width = LINE_WIDTH;
             p.items.push(l);
         } else {
-            p.fill(
+            p.fill_rounded(
                 format!("legend/{i}/key"),
                 Rect {
                     x,
@@ -693,6 +699,7 @@ fn legend(
                     height: key,
                 },
                 color,
+                2.5,
             );
         }
         p.label(
@@ -981,6 +988,21 @@ fn cartesian(
         let mut d = polyline(&pts, false, (plot.x, plot.y));
         d.push_str(" Z");
         p.path(format!("area/{si}"), plot, d).fill = s.colors[0];
+        // Translucent area fills get a crisp opaque top edge for modern editorial readability.
+        if s.colors[0].3 < 255 {
+            let top_pts = (0..n)
+                .map(|i| (along(i), value_at(tops[i])))
+                .collect::<Vec<_>>();
+            let edge = p.path(
+                format!("area-edge/{si}"),
+                plot,
+                polyline(&top_pts, false, (plot.x, plot.y)),
+            );
+            edge.stroke = Color(s.colors[0].0, s.colors[0].1, s.colors[0].2, 255);
+            edge.stroke_width = 2.5;
+            edge.line_join = LineJoin::Round;
+            edge.line_cap = LineCap::Round;
+        }
         if stack {
             base = tops;
         }
@@ -1025,13 +1047,19 @@ fn cartesian(
                     height: (p1 - p0).abs(),
                 }
             };
-            p.fill(format!("bar/{si}/{i}"), rect, s.colors[0]);
+            let bar_color = s.colors.get(i).copied().unwrap_or(s.colors[0]);
+            let bar_radius = if !stack && rect.width >= 10.0 && rect.height >= 10.0 {
+                3.0
+            } else {
+                0.0
+            };
+            p.fill_rounded(format!("bar/{si}/{i}"), rect, bar_color, bar_radius);
             if chart.data_labels == DataLabels::Value {
                 let value = label_of(s, i)?;
                 let mid = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
                 if stack {
                     let mut ls = style.clone();
-                    ls.color = ink(s.colors[0]);
+                    ls.color = ink(bar_color);
                     p.label(
                         text,
                         format!("value/{si}/{i}"),
@@ -1093,6 +1121,84 @@ fn cartesian(
                     above,
                     (0.5, 1.0),
                 )?;
+            }
+        }
+    }
+    if let Some(target) = chart.target {
+        let tc = chart
+            .target_color
+            .unwrap_or_else(|| faded(style.color, 0.72));
+        let at = value_at(target);
+        let (p1, p2) = if horizontal {
+            ((at, plot.y), (at, plot.bottom()))
+        } else {
+            ((plot.x, at), (plot.right(), at))
+        };
+        let mut line = p.part(
+            "target/line".into(),
+            Rect {
+                x: p1.0,
+                y: p1.1,
+                width: p2.0 - p1.0,
+                height: p2.1 - p1.1,
+            },
+            Draw::Shape(ShapeKind {
+                preset: "line".into(),
+                adjust: Vec::new(),
+            }),
+        );
+        line.stroke = tc;
+        line.stroke_width = 1.5;
+        line.dash = Dash::Dashed;
+        p.items.push(line);
+        if let Some(lbl) = &chart.target_label {
+            let mut ls = style.clone();
+            ls.color = tc;
+            if horizontal {
+                p.label(
+                    text,
+                    "target/label".into(),
+                    lbl,
+                    &ls,
+                    (at + gap / 2.0, plot.y),
+                    (0.0, 0.0),
+                )?;
+            } else {
+                let above = at - gap / 2.0 >= plot.y + style.line_height;
+                let (ly, ay) = if above {
+                    (at - gap / 2.0, 1.0)
+                } else {
+                    (at + gap / 2.0, 0.0)
+                };
+                // Auto-place the label on whichever horizontal end (left vs right) has more vertical
+                // clearance from the plotted data so rising bars/curves don't collide with the label.
+                let end_clearance = |idx: usize| -> f64 {
+                    let mut min_dist = f64::INFINITY;
+                    let mut sum = 0.0;
+                    for s in &chart.series {
+                        let v = plotted(chart, &totals, s, idx);
+                        let top = if stacked(chart, s) {
+                            sum += v.max(0.0);
+                            sum
+                        } else {
+                            v
+                        };
+                        let d = if s.kind == ChartType::Bar && top >= target && cross <= target {
+                            0.0
+                        } else {
+                            (top - target).abs()
+                        };
+                        min_dist = min_dist.min(d);
+                    }
+                    min_dist
+                };
+                let place_left = n > 1 && end_clearance(0) > end_clearance(n - 1);
+                let (lx, ax) = if place_left {
+                    (plot.x + gap / 2.0, 0.0)
+                } else {
+                    (plot.right(), 1.0)
+                };
+                p.label(text, "target/label".into(), lbl, &ls, (lx, ly), (ax, ay))?;
             }
         }
     }
@@ -1242,7 +1348,23 @@ fn series_xml(chart: &Chart, i: usize, s: &Series, style: &TextStyle) -> String 
         }
     };
     let (props, extra) = match s.kind {
-        ChartType::Bar => (solid, "<c:invertIfNegative val=\"0\"/>".to_owned()),
+        ChartType::Bar => {
+            let dpts = if s.colors.len() > 1 {
+                s.colors
+                    .iter()
+                    .enumerate()
+                    .map(|(j, c)| {
+                        format!(
+                            "<c:dPt><c:idx val=\"{j}\"/><c:invertIfNegative val=\"0\"/><c:bubble3D val=\"0\"/><c:spPr>{}<a:ln><a:noFill/></a:ln></c:spPr></c:dPt>",
+                            fill(*c, 1.0)
+                        )
+                    })
+                    .collect::<String>()
+            } else {
+                String::new()
+            };
+            (solid, format!("<c:invertIfNegative val=\"0\"/>{dpts}"))
+        }
         ChartType::Area => (solid, String::new()),
         ChartType::Line => (
             format!(
@@ -1375,8 +1497,8 @@ pub(crate) fn part(
             }
         }
     }
-    let grid_color = faded(style.color, 0.15);
-    let axis_color = faded(style.color, 0.35);
+    let grid_color = faded(style.color, 0.12);
+    let axis_color = faded(style.color, 0.28);
     let gridlines = if chart.grid {
         format!(
             "<c:majorGridlines>{}</c:majorGridlines>",

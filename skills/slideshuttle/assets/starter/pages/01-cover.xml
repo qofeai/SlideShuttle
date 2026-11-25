@@ -1,15 +1,23 @@
-<Slide id="cover" type="cover" background="#1B1F24">
-  <Box id="frame" class="page" style="padding-bottom:64px;justify-content:space-between">
-    <Text id="meta" class="caption" style="color:var(--night-muted)">Q3 会员试点复盘 · 运营组 · 2026 年 10 月</Text>
-    <Box id="claim" style="display:flex;flex-direction:column;gap:32px">
-      <Shape id="mark" style="width:96px;height:8px;background:var(--accent)"/>
-      <Text id="title" class="display" style="color:var(--paper)">会员让复购变成习惯，<br/>下一步要抓住第一个月。</Text>
-      <Text id="scope" class="lead" style="color:var(--night-muted)">6 家试点门店 · 一个季度 · 3,412 名会员</Text>
+<Slide id="cover" type="cover" background="#161A20">
+  <Box id="frame" class="page" style="justify-content:space-between">
+    <Text id="meta" class="mono-tag" style="color:var(--night-muted)">Q3 会员试点复盘 · 运营组 · 2026.10</Text>
+    <Box id="hero" style="display:grid;grid-template-columns:8fr 4fr;gap:56px;align-items:end">
+      <Box id="claim" style="display:flex;flex-direction:column;gap:28px">
+        <Shape id="mark" style="width:72px;height:6px;background:var(--accent)"/>
+        <Text id="title" class="display" style="color:var(--paper)">会员让复购成习惯，<br/>胜负在第一个月。</Text>
+        <Text id="scope" class="text" style="color:var(--night-muted)">6 家试点门店 · 1 个季度 · 3,412 名新会员</Text>
+      </Box>
+      <Box id="motif" style="display:flex;align-items:end;justify-content:flex-end;gap:14px;height:260px">
+        <Shape id="m1" style="width:42px;height:68px;background:var(--night-surface);border-radius:4px"/>
+        <Shape id="m2" style="width:42px;height:108px;background:var(--night-surface);border-radius:4px"/>
+        <Shape id="m3" style="width:42px;height:164px;background:#353E4B;border-radius:4px"/>
+        <Shape id="m4" style="width:42px;height:240px;background:var(--accent);border-radius:4px"/>
+      </Box>
     </Box>
   </Box>
   <Notes>
-    示例工程：品牌与全部数字均为虚构，只用于展示构图。
-    开场直接给结论：会员有效，但扩店前要先解决新会员第一个月的流失。
+    示例工程：品牌与全部数字均为虚构，只用于展示视觉构图。
+    开场直接给结论：会员本身有效，但扩店前必须先解决新会员第一个月的流失。
     今天需要两位确认扩店范围和首月激活预算。
   </Notes>
 </Slide>

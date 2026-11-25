@@ -695,6 +695,9 @@ impl<'a> Context<'a> {
                 "title",
                 "smooth",
                 "markers",
+                "target",
+                "target-label",
+                "target-color",
             ],
             _ => &[],
         });
@@ -739,7 +742,7 @@ impl<'a> Context<'a> {
                 let (rows, columns) = self.table(n, params)?;
                 Kind::Table { rows, columns }
             }
-            "Chart" => Kind::Chart(Box::new(chart(n, params)?)),
+            "Chart" => Kind::Chart(Box::new(chart(n, params, |v| self.resolve(v))?)),
             _ => return Err(invalid(format!("unknown element <{tag}>"))),
         };
         let children = if matches!(kind, Kind::Box | Kind::Group) {
@@ -1186,7 +1189,11 @@ fn shape_kind(n: X<'_, '_>, params: &BTreeMap<String, String>) -> Result<ShapeKi
         adjust,
     })
 }
-fn chart(n: X<'_, '_>, params: &BTreeMap<String, String>) -> Result<Chart> {
+fn chart(
+    n: X<'_, '_>,
+    params: &BTreeMap<String, String>,
+    resolve: impl Fn(&str) -> Result<String>,
+) -> Result<Chart> {
     let get = |k: &str| n.attribute(k).map(|v| substitute(v, params)).transpose();
     let flag = |k: &str, default: bool| -> Result<bool> {
         match get(k)?.as_deref() {
@@ -1242,28 +1249,30 @@ fn chart(n: X<'_, '_>, params: &BTreeMap<String, String>) -> Result<Chart> {
                         "Series type combines bar, line and area series in a bar, line or area chart",
                     ));
                 }
+                let series_kind = own.unwrap_or(kind);
+                let allows_per_point = kind.is_round() || series_kind == ChartType::Bar;
                 let colors = match (c.attribute("color"), c.attribute("colors")) {
                     (Some(_), Some(_)) => {
                         return Err(invalid("a Series takes color or colors, not both"));
                     }
                     (Some(v), None) if !kind.is_round() => {
-                        vec![Color::parse(&substitute(v, params)?)?]
+                        vec![Color::parse(&resolve(&substitute(v, params)?)?)?]
                     }
-                    (None, Some(v)) if kind.is_round() => substitute(v, params)?
+                    (None, Some(v)) if allows_per_point => resolve(&substitute(v, params)?)?
                         .split_whitespace()
                         .map(Color::parse)
                         .collect::<Result<Vec<_>>>()?,
                     (None, None) => Vec::new(),
                     _ => {
                         return Err(invalid(
-                            "pie and doughnut Series take colors (one per slice); other Series take color",
+                            "pie and doughnut Series take colors (one per slice); bar Series take color or colors; other Series take color",
                         ));
                     }
                 };
                 series.push(Series {
                     name: substitute(required(c, "name")?, params)?,
                     values,
-                    kind: own.unwrap_or(kind),
+                    kind: series_kind,
                     colors,
                 });
             }
@@ -1373,6 +1382,23 @@ fn chart(n: X<'_, '_>, params: &BTreeMap<String, String>) -> Result<Chart> {
         lines || !smooth && !markers,
         "smooth and markers are for line series",
     )?;
+    let target = number("target")?;
+    let target_label = get("target-label")?.filter(|t| !t.trim().is_empty());
+    let target_color = get("target-color")?
+        .map(|v| Color::parse(&resolve(&v)?))
+        .transpose()?;
+    rule(
+        !round || target.is_none() && target_label.is_none() && target_color.is_none(),
+        "pie and doughnut charts have no axis: target does not apply",
+    )?;
+    rule(
+        target.is_some() || target_label.is_none() && target_color.is_none(),
+        "target-label and target-color require Chart target",
+    )?;
+    rule(
+        stack != Stack::Percent || target.is_none_or(|t| (0.0..=1.0).contains(&t)),
+        "Chart target on a percent-stacked chart must be between 0 and 1",
+    )?;
     Ok(Chart {
         kind,
         horizontal,
@@ -1389,6 +1415,9 @@ fn chart(n: X<'_, '_>, params: &BTreeMap<String, String>) -> Result<Chart> {
         title: get("title")?.filter(|t| !t.trim().is_empty()),
         smooth,
         markers,
+        target,
+        target_label,
+        target_color,
     })
 }
 fn plain(n: X<'_, '_>) -> String {

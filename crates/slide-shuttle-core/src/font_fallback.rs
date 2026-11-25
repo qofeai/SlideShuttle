@@ -161,8 +161,10 @@ pub(crate) fn apply(deck: &mut Deck, fallback: &str, text: &TextEngine) -> Resul
         }
         Ok(())
     }
+    let (family, fallback_families) = crate::text::parse_font_family(&deck.font_family)?;
     let parent = TextStyle {
-        family: deck.font_family.clone(),
+        family,
+        fallback: fallback_families,
         ..TextStyle::default()
     };
     let mut diagnostics = Vec::new();

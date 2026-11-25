@@ -353,6 +353,13 @@ pub struct Chart {
     pub title: Option<String>,
     pub smooth: bool,
     pub markers: bool,
+    /// Optional guided reference / benchmark line on the value axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_color: Option<Color>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

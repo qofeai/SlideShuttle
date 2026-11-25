@@ -1,4 +1,4 @@
 interface:
-  display_name: "SlideShuttle 演示设计"
-  short_description: "先定故事线和标题论断，再用画布构图生成重点清晰、保留原生对象的演示文稿"
-  default_prompt: "使用 $slideshuttle，把我的材料做成适合用途、重点清楚的演示稿，内部逐页检查，默认只交付一个 QPPT 文件。"
+  display_name: "SlideShuttle 视觉演示设计"
+  short_description: "静态优先、艺术指导驱动的原生演示稿（紧凑 .qppt，按需导出 .pptx / .pdf），零累赘动效"
+  default_prompt: "使用 $slideshuttle：先运行环境自检，写包含视觉节奏表的简报并通过标题测试，从 12 套美学主题中选定配色与中英混排字体，以静态优先（零多余动效）、引导型图表与精选素材制作多文件工程，构建后逐页看图并完成至少一轮视觉精修。"

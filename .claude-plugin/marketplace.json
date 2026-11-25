@@ -1,0 +1,26 @@
+{
+  "name": "slideshuttle",
+  "owner": {
+    "name": "qofeai"
+  },
+  "metadata": {
+    "description": "SlideShuttle native presentation design plugin for Claude Code.",
+    "version": "0.3.0"
+  },
+  "plugins": [
+    {
+      "name": "slideshuttle",
+      "source": "./",
+      "description": "Design and compile editorial-grade, static-first presentations (.qppt / .pptx / .pdf / .png) with SlideShuttle's native Rust engine.",
+      "version": "0.3.0",
+      "category": "productivity",
+      "tags": [
+        "slides",
+        "presentation",
+        "pptx",
+        "pdf",
+        "design"
+      ]
+    }
+  ]
+}

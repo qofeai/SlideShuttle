@@ -1,17 +1,51 @@
-<Slide id="plan" type="content" background="#F7F5F0">
+<Slide id="plan" type="content" background="#F6F3EC">
   <Box id="frame" class="page">
     <Text id="title" class="title">Q4 分三步，把首月激活带到全部门店</Text>
-    <Box id="timeline" class="body" style="display:flex;flex-direction:column;justify-content:center">
-      <Box id="track" style="position:relative;display:grid;grid-template-columns:1fr 1fr 1fr;gap:48px">
-        <Shape id="line" style="position:absolute;left:0;top:9px;width:1152px;height:2px;background:var(--rule)"/>
-        <Use id="pilot" component="Stage" color="var(--accent)" when="10 月" what="上线“首月第二杯”" detail="新会员 30 天内第二杯半价" owner="负责：门店运营"/>
-        <Use id="rollout" component="Stage" color="var(--ink)" when="11 月" what="复制到其余 6 家店" detail="沿用试点物料，店长培训 2 天" owner="负责：区域经理"/>
-        <Use id="verify" component="Stage" color="var(--ink)" when="12 月" what="按首月二次到店率验收" detail="目标从 38%提升到 55%" owner="负责：数据组"/>
+    <Box id="plan-body" class="body" style="display:flex;flex-direction:column;justify-content:center;gap:28px">
+      <Box id="milestones" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px">
+        <Box id="m-oct" style="display:flex;align-items:center;gap:12px">
+          <Shape id="dot-1" shape="ellipse" style="width:14px;height:14px;background:var(--accent)"/>
+          <Text id="t-oct" class="mono-tag" style="color:var(--accent);font-weight:700">PHASE 1 · 10 月启动</Text>
+        </Box>
+        <Box id="m-nov" style="display:flex;align-items:center;gap:12px">
+          <Shape id="dot-2" shape="ellipse" style="width:14px;height:14px;background:var(--ink)"/>
+          <Text id="t-nov" class="mono-tag" style="color:var(--ink)">PHASE 2 · 11 月扩店</Text>
+        </Box>
+        <Box id="m-dec" style="display:flex;align-items:center;gap:12px">
+          <Shape id="dot-3" shape="ellipse" style="width:14px;height:14px;background:var(--ink)"/>
+          <Text id="t-dec" class="mono-tag" style="color:var(--ink)">PHASE 3 · 12 月验收</Text>
+        </Box>
       </Box>
+      <Table id="roadmap" columns="1.2 2.9 3.5 1.8" style="width:100%;font-size:21px;line-height:32px;color:var(--ink);border:0 solid #000">
+        <Row style="height:52px;border-bottom:2px solid #181C22;font-size:16px;line-height:24px;font-weight:700;color:#57606A">
+          <Cell>时间</Cell>
+          <Cell>核心动作</Cell>
+          <Cell>落地与验收标准</Cell>
+          <Cell>负责人</Cell>
+        </Row>
+        <Row style="height:76px;background:#F9EAE4;border-bottom:1px solid #DDD7CB">
+          <Cell style="font-weight:700;color:#B53E1E">10 月</Cell>
+          <Cell style="font-weight:700">上线“首月第二杯”半价</Cell>
+          <Cell>新会员 30 天内自动发券，核销率 ≥ 45%</Cell>
+          <Cell style="color:#57606A">门店运营</Cell>
+        </Row>
+        <Row style="height:76px;border-bottom:1px solid #DDD7CB">
+          <Cell style="font-weight:700">11 月</Cell>
+          <Cell>复制到其余 6 家门店</Cell>
+          <Cell>沿用试点物料，店长集中培训 2 天</Cell>
+          <Cell style="color:#57606A">区域经理</Cell>
+        </Row>
+        <Row style="height:76px;border-bottom:1px solid #DDD7CB">
+          <Cell style="font-weight:700">12 月</Cell>
+          <Cell>首月二次到店率验收</Cell>
+          <Cell>目标从 38% 提升到 55% 以上</Cell>
+          <Cell style="color:#57606A">数据组</Cell>
+        </Row>
+      </Table>
     </Box>
   </Box>
   <Notes>
-    只有第一步用强调色：它是本月就要开始的动作。
-    验收指标选首月二次到店率，因为它直接对应第 4 页的问题。
+    用极简三线表代替全框网格，只对本月立即启动的 10 月行做柔和底色高亮。
+    验收指标选首月二次到店率，直接回应第 4 页 62% 流失的问题。
   </Notes>
 </Slide>

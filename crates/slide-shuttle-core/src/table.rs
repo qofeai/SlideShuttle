@@ -3,11 +3,11 @@ use crate::model::*;
 use crate::text::{TextEngine, text_style};
 
 /// Top, right, bottom, left.
-const PADDING: [f32; 4] = [6.0, 8.0, 6.0, 8.0];
+const PADDING: [f32; 4] = [10.0, 14.0, 10.0, 14.0];
 /// Grid lines when the Table sets no border.
 pub(crate) const GRID: CellBorder = CellBorder {
     width: 1.0,
-    color: Color(210, 217, 227, 255),
+    color: Color(224, 229, 236, 255),
     dash: Dash::Solid,
 };
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];

@@ -1,0 +1,20 @@
+{
+  "name": "slideshuttle",
+  "version": "0.3.0",
+  "description": "Design and compile editorial-grade, static-first presentations (.qppt / .pptx / .pdf / .png) with SlideShuttle's native Rust layout and rendering engine.",
+  "author": {
+    "name": "qofeai"
+  },
+  "homepage": "https://github.com/qofeai/SlideShuttle",
+  "repository": "https://github.com/qofeai/SlideShuttle",
+  "license": "MIT OR Apache-2.0",
+  "keywords": [
+    "slides",
+    "presentation",
+    "pptx",
+    "pdf",
+    "qppt",
+    "design",
+    "slideshuttle"
+  ]
+}

@@ -1,11 +1,16 @@
-<Slide id="summary" type="content" background="#F7F5F0">
+<Slide id="summary" type="content" background="#F6F3EC">
   <Box id="frame" class="page">
     <Text id="title" class="title">试点有效：Q4 应扩到全部门店，并补上首月激活</Text>
     <Box id="body" class="body" style="display:flex;flex-direction:column;justify-content:center">
-      <Box id="figures" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:48px">
-        <Use id="lift" component="KeyFigure" value="2.1×" color="var(--ink)" label="会员 8 周复购率是非会员的 2.1 倍"/>
-        <Use id="drop" component="KeyFigure" value="62%" color="var(--accent)" label="新会员第一个月只来过一次"/>
-        <Use id="scale" component="KeyFigure" value="12 家" color="var(--ink)" label="覆盖全部门店，预算 ¥10.8 万"/>
+      <Box id="figures" style="display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:36px;align-items:center">
+        <Use id="lift" component="KeyFigure" kicker="核心验证" value="2.1×" color="var(--ink)" label="会员 8 周复购率是非会员的 2.1 倍"/>
+        <Box id="drop-focus" style="display:flex;flex-direction:column;gap:14px;padding:32px;background:var(--surface-accent);border-radius:12px">
+          <Shape id="drop-bar" style="width:56px;height:4px;background:var(--accent)"/>
+          <Text id="drop-kicker" class="mono-tag" style="color:var(--accent)">首要瓶颈</Text>
+          <Text id="drop-value" class="figure" style="color:var(--accent)">62%</Text>
+          <Text id="drop-label" class="text" style="color:var(--ink)">新会员首月只到店一次，<br/>直接拖累扩店回报</Text>
+        </Box>
+        <Use id="scale" component="KeyFigure" kicker="Q4 目标" value="12 家" color="var(--ink)" label="覆盖全部门店，预算 ¥10.8 万"/>
       </Box>
     </Box>
   </Box>

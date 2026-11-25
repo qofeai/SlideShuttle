@@ -630,20 +630,26 @@ fn upright(c: char) -> bool {
             | 0x20000..=0x2FFFF
     )
 }
+pub(crate) fn parse_font_family(value: &str) -> Result<(String, Vec<String>)> {
+    let mut names = value
+        .split(',')
+        .map(|f| f.trim().trim_matches(['\'', '"']).to_owned())
+        .filter(|f| !f.is_empty());
+    let family = names
+        .next()
+        .ok_or_else(|| invalid("font-family is empty"))?;
+    let fallback: Vec<String> = names.collect();
+    if fallback.len() > 3 {
+        return Err(invalid("font-family lists at most 4 families"));
+    }
+    Ok((family, fallback))
+}
 pub(crate) fn text_style(css: &Css, parent: &TextStyle) -> Result<TextStyle> {
     let mut s = parent.clone();
     if let Some(v) = css.get("font-family") {
-        let mut names = v
-            .split(',')
-            .map(|f| f.trim().trim_matches(['\'', '"']).to_owned())
-            .filter(|f| !f.is_empty());
-        s.family = names
-            .next()
-            .ok_or_else(|| invalid("font-family is empty"))?;
-        s.fallback = names.collect();
-        if s.fallback.len() > 3 {
-            return Err(invalid("font-family lists at most 4 families"));
-        }
+        let (family, fallback) = parse_font_family(v)?;
+        s.family = family;
+        s.fallback = fallback;
     }
     if let Some(v) = css.get("font-size") {
         s.size = length_px(v)?;

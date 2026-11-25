@@ -980,6 +980,59 @@ fn chart_options_that_do_not_apply_are_errors() {
     }
 }
 #[test]
+fn spotlight_bars_token_colors_and_target_reference_lines_work() {
+    let source = r##"<Deck width="640px" height="360px" font-family="DejaVu Sans">
+      <Token name="muted" value="#B4AEA3"/>
+      <Token name="accent" value="#B53E1E"/>
+      <Slide id="p" background="#FFFFFF">
+        <Chart id="spotlight" type="bar" data-labels="value" grid="false" target="60" target-label="Target 60%" target-color="var(--accent)" format="0&quot;%&quot;" style="position:absolute;left:24px;top:24px;width:592px;height:312px;font-size:14px;color:#57606A">
+          <Labels>Q1|Q2|Q3|Q4</Labels>
+          <Series name="Retention" colors="var(--muted) var(--muted) var(--muted) var(--accent)">28 39 51 74</Series>
+        </Chart>
+      </Slide>
+    </Deck>"##;
+    let (_, r, s, pptx) = compile(source);
+    assert!(!s.has_errors(), "{:?}", s.diagnostics);
+    let Draw::Chart { primitives, .. } = &s.pages[0].items[0].kind else {
+        panic!("expected a chart");
+    };
+    assert!(primitives.iter().any(|p| p.id.ends_with("/target/line")));
+    assert!(primitives.iter().any(|p| p.id.ends_with("/target/label")));
+    let parts = zip_read(&pptx);
+    let chart_xml = String::from_utf8(parts["ppt/charts/chart1.xml"].clone()).unwrap();
+    assert!(chart_xml.contains(r#"<c:dPt><c:idx val="3"/>"#));
+    assert!(chart_xml.contains(r#"<a:srgbClr val="B53E1E">"#));
+    let slide_xml = String::from_utf8(parts["ppt/slides/slide1.xml"].clone()).unwrap();
+    assert!(slide_xml.contains("Target 60%"));
+    assert!(slide_xml.contains(r#"<a:prstDash val="dash"/>"#));
+    // Verify per-bar colors round-trip cleanly on a chart without overlay target shapes.
+    let bar_only = r##"<Deck width="640px" height="360px" font-family="DejaVu Sans">
+      <Token name="muted" value="#B4AEA3"/>
+      <Token name="accent" value="#B53E1E"/>
+      <Slide id="p" background="#FFFFFF">
+        <Chart id="spot" type="bar" style="position:absolute;left:24px;top:24px;width:592px;height:312px;font-size:14px">
+          <Labels>A|B|C</Labels>
+          <Series name="S" colors="var(--muted) var(--muted) var(--accent)">10 20 35</Series>
+        </Chart>
+      </Slide>
+    </Deck>"##;
+    let (_, r2, s2, b2) = compile(bar_only);
+    let imported = import::import_pptx(&b2).unwrap();
+    let again = layout(&parse_files("deck.xml", &imported.files).unwrap(), &r2).unwrap();
+    assert_eq!(
+        render::render_png(&again, 0, &r2, 1.0).unwrap(),
+        render::render_png(&s2, 0, &r2, 1.0).unwrap()
+    );
+    // Reject invalid target usage on pie/doughnut or label without target.
+    for bad in [
+        r#"<Chart id="c" type="pie" target="50"><Labels>A</Labels><Series name="X">1</Series></Chart>"#,
+        r#"<Chart id="c" target-label="Goal"><Labels>A</Labels><Series name="X">1</Series></Chart>"#,
+    ] {
+        assert!(parse(&doc(bad)).is_err(), "{bad}");
+    }
+    let _ = render::render_png(&s, 0, &r, 1.0).unwrap();
+}
+#[test]
 fn slide_show_is_native_and_round_trips() {
     let source = r##"<Deck width="640px" height="360px" font-family="DejaVu Sans" transition="fade"><Slide id="p" type="cover" transition="push up fast"><Box id="row" style="width:600px;height:120px;display:flex;gap:20px"><Text id="a" style="width:180px;height:80px;background:#2563EB;padding:8px;font-size:16px;line-height:24px">One</Text><Shape id="b" shape="ellipse" style="width:80px;height:80px;background:#DC2626"/><Group id="g" style="width:120px;height:80px"><Shape id="c" style="width:60px;height:60px;background:#16A34A"/></Group></Box>
 <Animate target="a" effect="fly-in" direction="left" duration="0.8s" easing="ease-out"/>

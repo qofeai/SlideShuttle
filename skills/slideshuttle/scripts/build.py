@@ -1,9 +1,8 @@
-"""Build a SlideShuttle delivery, run automated aesthetic/density audits, and leave visual review to the author."""
+"""Build a SlideShuttle delivery, run automated aesthetic/motion/density audits, and prepare visual review artifacts."""
 import argparse
 import html
 import json
 import math
-import os
 from pathlib import Path
 import re
 import shutil
@@ -11,6 +10,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+from bootstrap import find_repository as repository, resolve_cli, resolve_fonts
 from visual_audit import Deck, audit_visual
 
 # Presentation aesthetic & density thresholds (1280x720 baseline)
@@ -24,7 +24,7 @@ MAX_SLIDE_NODES = 26
 FONT_SIZE_RE = re.compile(r'(?:^|;)\s*font-size\s*:\s*([0-9.]+)px\b')
 WORD_UNIT_RE = re.compile(r'[\u4e00-\u9fff]|[A-Za-z0-9]+')
 MINOR_ID_RE = re.compile(
-    r'(kicker|caption|note|source|tag|badge|sub|meta|step|num|label|sample|chart|th|td)',
+    r'(kicker|caption|note|source|tag|badge|sub|meta|step|num|label|sample|chart|th|td|axis|legend|unit)',
     re.I,
 )
 BOILERPLATE_RE = re.compile(
@@ -33,65 +33,16 @@ BOILERPLATE_RE = re.compile(
 )
 
 
-def repository(explicit):
-    selected = explicit or os.environ.get('SLIDESHUTTLE_ROOT')
-    if selected:
-        path = Path(selected).expanduser().resolve()
-        if not (path / 'crates/slide-shuttle-cli/Cargo.toml').is_file():
-            raise ValueError(f'Not a SlideShuttle repository: {path}')
-        return path
-    for start in [Path(__file__).resolve().parent, Path.cwd().resolve()]:
-        for parent in [start, *start.parents]:
-            for candidate in [parent, parent / 'SlideShuttle']:
-                if (candidate / 'crates/slide-shuttle-cli/Cargo.toml').is_file():
-                    return candidate
-    return None
-
-
-def default_fonts(repo, cli):
-    dirs = []
-    if os.environ.get('SLIDESHUTTLE_FONT_DIR'):
-        dirs.append(Path(os.environ['SLIDESHUTTLE_FONT_DIR']).expanduser())
-    if repo:
-        dirs.append(repo / 'examples/fonts')
-    if cli:
-        dirs.extend([cli.parent / 'fonts', cli.parent.parent / 'share/fonts', cli.parent.parent / 'fonts'])
-    for d in dirs:
-        pair = [d / f'NotoSansCJK-{w}.ttc' for w in ('Regular', 'Bold')]
-        if all(p.is_file() for p in pair):
-            return [p.resolve() for p in pair]
-    return []
-
-
 def runtime(args):
+    allow_bootstrap = bool(getattr(args, 'bootstrap', False))
     repo = repository(args.repo)
-    selected = args.cli or os.environ.get('SLIDESHUTTLE_BIN')
-    if selected:
-        cli = Path(shutil.which(selected) or selected).expanduser().resolve()
-    else:
-        suffix = '.exe' if os.name == 'nt' else ''
-        candidates = (
-            [repo / f'target/{kind}/slide-shuttle{suffix}' for kind in ['release', 'debug']]
-            if repo
-            else []
-        )
-        existing = [p for p in candidates if p.is_file() and os.access(p, os.X_OK)]
-        cli = max(existing, key=lambda p: p.stat().st_mtime) if existing else None
-        if cli is None:
-            found = shutil.which('slide-shuttle')
-            cli = Path(found).resolve() if found else None
-    if cli is None or not cli.is_file() or not os.access(cli, os.X_OK):
-        raise ValueError(
-            f'SlideShuttle CLI not found. Build with cargo build -p slide-shuttle-cli --locked in {repo or "the repository"}, or pass --cli.'
-        )
-    fonts = [Path(f).expanduser().resolve() for f in args.font]
+    cli = resolve_cli(repo, args.cli, allow_download=allow_bootstrap, which_fn=shutil.which)
     needs_fonts = args.doctor or args.source is None or args.source.suffix.lower() != '.qppt'
-    if not fonts and needs_fonts:
-        fonts = default_fonts(repo, cli)
-    if (needs_fonts and not fonts) or any(not p.is_file() for p in fonts):
-        raise ValueError(
-            'Provide regular/bold font files with --font, set SLIDESHUTTLE_FONT_DIR, or configure --repo with its bundled Noto CJK fonts.'
-        )
+    explicit_fonts = [Path(f) for f in args.font] if args.font else None
+    if needs_fonts or explicit_fonts:
+        fonts, families, notes = resolve_fonts(repo, cli, explicit_fonts, allow_download=allow_bootstrap)
+    else:
+        fonts, families, notes = [], [], []
     version = subprocess.run(
         [str(cli), '--version'], capture_output=True, text=True, timeout=15, check=True
     ).stdout.strip()
@@ -100,6 +51,8 @@ def runtime(args):
         'version': version,
         'repo': str(repo) if repo else None,
         'fonts': [str(p) for p in fonts],
+        'fontFamilies': families,
+        'notes': notes,
         'languageDoc': str(repo / 'docs/LANGUAGE.md') if repo else None,
     }
 
@@ -225,7 +178,6 @@ def audit_design(source, check):
     except ET.ParseError:
         return {'passed': True, 'warningCount': 0, 'pageMetrics': [], 'warnings': []}
 
-    # Check shared styles for overly small fonts
     for name, css in styles.items():
         sz = extract_font_size(css)
         if sz is not None and sz < MIN_FONT_PX:
@@ -233,7 +185,7 @@ def audit_design(source, check):
                 'code': 'font_too_small',
                 'page': 'design.xml',
                 'nodeId': f'Style:{name}',
-                'message': f'Style "{name}" uses font-size {sz:g}px (below the {MIN_FONT_PX:g}px presentation reference). Check readability at the intended viewing size.',
+                'message': f'Style "{name}" uses font-size {sz:g}px (< {MIN_FONT_PX:g}px floor). Do not shrink fonts to cram text.',
             })
         elif sz is not None and sz < MIN_BODY_FONT_PX and not MINOR_ID_RE.search(name):
             warnings.append({
@@ -271,7 +223,7 @@ def audit_design(source, check):
                         'code': 'unwanted_page_number_or_footer',
                         'page': slide_id,
                         'nodeId': nid,
-                        'message': f'Slide "{slide_id}" contains a page number, footer, or watermark ("{elem_text[:40].strip()}"). Check whether it serves the user’s brief.',
+                        'message': f'Slide "{slide_id}" contains an unrequested page number, footer, or tool watermark ("{elem_text[:40].strip()}"). Remove page numbers and footers unless explicitly requested by the user.',
                     })
                 eff_size = None
                 for cls in elem.attrib.get('class', '').split():
@@ -288,7 +240,7 @@ def audit_design(source, check):
                             'code': 'font_too_small',
                             'page': slide_id,
                             'nodeId': nid,
-                            'message': f'Font size {eff_size:g}px is below the {MIN_FONT_PX:g}px presentation reference ({sfile.name}). Check the intended reading size and adjust content or layout if needed.',
+                            'message': f'Font size {eff_size:g}px is below the {MIN_FONT_PX:g}px minimum ({sfile.name}). Cut text or split the slide.',
                         })
                     elif (
                         elem.tag == 'Text'
@@ -300,7 +252,7 @@ def audit_design(source, check):
                             'code': 'body_font_small',
                             'page': slide_id,
                             'nodeId': nid,
-                            'message': f'Text "{nid}" uses {eff_size:g}px (below the {MIN_BODY_FONT_PX:g}px presentation body reference). Review its role and viewing distance.',
+                            'message': f'Text "{nid}" uses {eff_size:g}px (< {MIN_BODY_FONT_PX:g}px body minimum). Prefer short phrases at 20-26px.',
                         })
 
         if chars > MAX_SLIDE_CHARS:
@@ -308,7 +260,7 @@ def audit_design(source, check):
                 'code': 'slide_too_dense',
                 'page': slide_id,
                 'nodeId': slide_id,
-                'message': f'Slide "{slide_id}" has {chars} visible characters (presentation reference {MAX_SLIDE_CHARS}). Check whether the page is for speaking or independent reading before moving content to notes or splitting it.',
+                'message': f'Slide "{slide_id}" has {chars} visible characters (limit {MAX_SLIDE_CHARS}, ideal 60-150). Move explanations to <Notes> or split into multiple slides.',
             })
 
         if node_count > MAX_SLIDE_NODES:
@@ -316,7 +268,7 @@ def audit_design(source, check):
                 'code': 'visual_clutter',
                 'page': slide_id,
                 'nodeId': slide_id,
-                'message': f'Slide "{slide_id}" has {node_count} rendered items. Check grouping and hierarchy; charts and diagrams can legitimately exceed the {MAX_SLIDE_NODES}-item presentation reference.',
+                'message': f'Slide "{slide_id}" has {node_count} rendered items (limit {MAX_SLIDE_NODES}). Remove nested wrapper boxes and keep >= 40% whitespace.',
             })
 
         max_lines = 0
@@ -329,7 +281,7 @@ def audit_design(source, check):
                         'code': 'paragraph_too_long',
                         'page': slide_id,
                         'nodeId': n.get('id'),
-                        'message': f'Text node "{n.get("id")}" wraps to {lc} lines (presentation reference {MAX_LIST_LINES}). Review readability for the intended use.',
+                        'message': f'Text node "{n.get("id")}" wraps to {lc} lines (limit {MAX_LIST_LINES}). Use concise phrases instead of long paragraphs.',
                     })
 
         page_metrics.append({
@@ -368,11 +320,19 @@ def outline(source):
     return items
 
 
-def write_outline(out, items):
-    lines = ['# 标题大纲', '', '只读这些标题，应能复述完整论证；读不通就先改故事线，再改版式。', '']
+def write_outline(out, items, rhythm=None):
+    rhythm_map = {r['id']: r for r in (rhythm or [])}
+    lines = ['# 标题大纲与视觉节奏', '', '只读这些标题，应能复述完整论证；同时确认视觉载体与底色节奏有变化且无多余动效。', '']
     for i, item in enumerate(items, 1):
         title = item['title'] or '（没有 id="title" 的标题）'
-        lines.append(f"{i:02}. {title}  ·  `{item['id']}`{' · ' + item['type'] if item['type'] else ''}{'' if item['notes'] else ' · 无讲稿'}")
+        r = rhythm_map.get(item['id'], {})
+        carriers = ', '.join(r.get('visualCarriers') or []) or 'Text-only'
+        anim = r.get('animations', 0)
+        anim_note = f' · Animate×{anim}' if anim else ''
+        notes_tag = '' if item['notes'] else ' · 无讲稿'
+        lines.append(
+            f"{i:02}. {title}  ·  `{item['id']}` ({item['type'] or 'content'} | {carriers}{anim_note}{notes_tag})"
+        )
     (out / 'outline.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     return str(out / 'outline.md')
 
@@ -383,7 +343,7 @@ def gallery(out, pages, title):
         for i, p in enumerate(pages, 1)
     )
     (out / 'index.html').write_text(
-        f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title><style>body{{margin:24px;background:#edf2f6;color:#142b36;font:16px system-ui}}main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}}figure{{margin:0}}img{{width:100%;background:white}}figcaption{{padding:8px 0}}</style><h1>{html.escape(title)}</h1><main>{images}</main></html>',
+        f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title><style>body{{margin:24px;background:#edf2f6;color:#142b36;font:16px system-ui}}main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}}figure{{margin:0}}img{{width:100%;background:white;box-shadow:0 2px 12px rgba(0,0,0,.08)}}figcaption{{padding:8px 0}}</style><h1>{html.escape(title)}</h1><main>{images}</main></html>',
         encoding='utf-8',
     )
 
@@ -425,7 +385,6 @@ def native_contact_sheet(out, pages, info):
             f'<Image id="p{i + 1}" src="preview/{page.name}" style="position:absolute;left:{x + 4}px;top:{y}px;width:392px;height:220px;object-fit:contain"/>'
             f'<Text id="n{i + 1}" style="position:absolute;left:{x + 8}px;top:{y + 224}px;font-size:16px;line-height:22px;color:#142B36">{i + 1:02} / {len(pages):02}</Text>'
         )
-    # A throwaway multi-file project: resources must sit inside the entry directory.
     work = out / '.contact-sheet'
     shutil.rmtree(work, ignore_errors=True)
     (work / 'pages').mkdir(parents=True)
@@ -463,7 +422,9 @@ def main():
     parser.add_argument('--cli')
     parser.add_argument('--font', action='append', default=[])
     parser.add_argument('--scale', type=float, default=1)
-    parser.add_argument('--strict-design', action='store_true', help='Opt in to failing on readability warnings; style suggestions never block')
+    parser.add_argument('--bootstrap', action='store_true', help='Auto-download missing CLI binary and curated fonts into ~/.cache/slideshuttle')
+    parser.add_argument('--allow-motion', action='store_true', help='Allow subtle appear/fade animations when explicitly requested by the user')
+    parser.add_argument('--strict-design', action='store_true', help='Fail build if aesthetic/motion/density audit reports warnings')
     parser.add_argument('--export', action='append', choices=['pdf', 'pptx'], default=[], help='Additional deliverable explicitly requested by the user (repeatable)')
     parser.add_argument('--doctor', action='store_true')
     args = parser.parse_args()
@@ -492,14 +453,16 @@ def main():
         if not check or not check.get('valid'):
             raise ValueError('check did not return a valid document')
         design_audit = audit_design(source, check)
+        rhythm = []
         entry_xml = source if source.is_file() else (source / 'deck.xml')
         if entry_xml.is_file() and entry_xml.suffix.lower() == '.xml':
-            extra, hints = audit_visual(entry_xml, check)
+            extra, hints, rhythm = audit_visual(entry_xml, check, allow_motion=args.allow_motion)
             design_audit['warnings'] += extra
             design_audit['warningCount'] = len(design_audit['warnings'])
             design_audit['passed'] = not design_audit['warnings']
             design_audit['hints'] = hints
-        # These are contextual style choices, not correctness/readability failures.
+            design_audit['rhythm'] = rhythm
+        # Contextual style choices remain hints; readability, contrast, and motion restraint stay warnings.
         style_codes = {'visual_clutter', 'unwanted_page_number_or_footer'}
         suggestions = [w for w in design_audit['warnings'] if w['code'] in style_codes]
         design_audit.setdefault('hints', []).extend(suggestions)
@@ -516,8 +479,6 @@ def main():
         deliverables = [str(qppt)]
         if 'pptx' in args.export:
             pptx = delivery / 'presentation.pptx'
-            # Keep the export and its linked audit receipt together internally;
-            # only the requested document enters the delivery directory.
             internal_pptx = out / 'exports/presentation.pptx'
             run_step(info, out, 'export', ['export', source, '--out', internal_pptx, *fonts])
             shutil.copyfile(internal_pptx, pptx)
@@ -538,7 +499,7 @@ def main():
         gallery(out, pages, source.stem)
         sheet = contact_sheet(out, pages, info)
         story = outline(source)
-        outline_file = write_outline(out, story) if story else None
+        outline_file = write_outline(out, story, rhythm) if story else None
         summary.update(
             status='built',
             pages=len(pages),

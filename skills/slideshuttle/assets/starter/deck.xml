@@ -1,4 +1,5 @@
-<Deck title="Q3 会员试点复盘" width="1280px" height="720px" font-family="Noto Sans CJK SC" transition="fade">
+<!-- 默认仅依赖 Noto Sans CJK SC，离线与 CI 直接通过；拉取 IBM Plex 后可改为 "'IBM Plex Sans', 'Noto Sans CJK SC'" -->
+<Deck title="Q3 会员试点复盘" width="1280px" height="720px" font-family="Noto Sans CJK SC">
   <Library src="design.xml"/>
   <Slide src="pages/01-cover.xml"/>
   <Slide src="pages/02-summary.xml"/>

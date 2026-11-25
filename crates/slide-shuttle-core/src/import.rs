@@ -1879,6 +1879,26 @@ fn chart_source(
                         .collect::<Vec<_>>()
                         .join(" ")
                 )
+            } else if k == ChartType::Bar && s.children().any(|c| c.tag_name().name() == "dPt") {
+                let base_color =
+                    paint(s, problems).unwrap_or_else(|| accent(names.len(), problems));
+                let mut colors = vec![base_color; values.len()];
+                for pt in s.children().filter(|c| c.tag_name().name() == "dPt") {
+                    if let Some(j) = val(pt, "idx").and_then(|v| v.parse::<usize>().ok())
+                        && j < colors.len()
+                        && let Some(c) = paint(pt, problems)
+                    {
+                        colors[j] = c;
+                    }
+                }
+                format!(
+                    " colors=\"{}\"",
+                    colors
+                        .iter()
+                        .map(|c| format!("#{}", color_hex(*c)))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )
             } else {
                 let c = paint(s, problems).unwrap_or_else(|| accent(names.len(), problems));
                 format!(" color=\"#{}\"", color_hex(c))

@@ -81,5 +81,60 @@ class HarnessTests(unittest.TestCase):
                 ],
             )
 
+    def test_motion_restraint_audit_flags_unrequested_and_flashy_animations(self):
+        from visual_audit import audit_visual
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "pages").mkdir()
+            (root / "deck.xml").write_text(
+                '<Deck width="1280px" height="720px" font-family="Noto Sans CJK SC" transition="zoom">'
+                '<Slide src="pages/01.xml"/></Deck>',
+                encoding="utf-8",
+            )
+            (root / "pages/01.xml").write_text(
+                '<Slide id="s1" background="#FFFFFF">'
+                '<Text id="title" style="font-size:40px;line-height:52px;color:#111111">Claim</Text>'
+                '<Animate target="title" effect="fly-in"/>'
+                '</Slide>',
+                encoding="utf-8",
+            )
+            check = {"pages": [{"id": "s1", "nodes": [{"id": "title", "lineCount": 1, "rect": {"x": 64, "y": 56, "width": 300, "height": 52}}]}]}
+            warnings, _, _ = audit_visual(root / "deck.xml", check, allow_motion=False)
+            codes = {w["code"] for w in warnings}
+            self.assertIn("flashy_transition", codes)
+            self.assertIn("unrequested_animation", codes)
+            self.assertIn("flashy_animation", codes)
+            # With --allow-motion and subtle appear, animation warnings clear
+            (root / "deck.xml").write_text(
+                '<Deck width="1280px" height="720px" font-family="Noto Sans CJK SC">'
+                '<Slide src="pages/01.xml"/></Deck>',
+                encoding="utf-8",
+            )
+            (root / "pages/01.xml").write_text(
+                '<Slide id="s1" background="#FFFFFF">'
+                '<Text id="title" style="font-size:40px;line-height:52px;color:#111111">Claim</Text>'
+                '<Animate target="title" effect="appear"/>'
+                '</Slide>',
+                encoding="utf-8",
+            )
+            warnings_ok, _, _ = audit_visual(root / "deck.xml", check, allow_motion=True)
+            self.assertEqual([w for w in warnings_ok if "animation" in w["code"] or "transition" in w["code"]], [])
+
+    def test_media_add_and_inspect_local_png(self):
+        import media as skill_media
+        with tempfile.TemporaryDirectory() as directory:
+            out_dir = Path(directory) / "media"
+            # Reuse a real PNG fixture in the repo
+            src_png = Path(__file__).resolve().parent.parent / "examples/palette.png"
+            info = skill_media.cmd_add(types.SimpleNamespace(source=src_png, out=out_dir, name="sample"))
+            self.assertEqual(info["count"], 1)
+            asset = info["assets"][0]
+            self.assertEqual(asset["format"], "png")
+            self.assertGreater(asset["width"], 0)
+            self.assertEqual(asset["relativeSrc"], "media/sample.png")
+            inspected = skill_media.cmd_inspect(types.SimpleNamespace(dir=out_dir))
+            self.assertEqual(inspected["count"], 1)
+            self.assertTrue(inspected["assets"][0]["valid"])
+
 
 if __name__=="__main__":unittest.main()

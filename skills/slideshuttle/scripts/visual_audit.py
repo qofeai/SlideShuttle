@@ -1,7 +1,8 @@
-"""Script-neutral visual audits: line measure, leading, contrast, accent hues, type scale, title anchoring.
+"""Script-neutral visual, rhythm, and motion-restraint audits for SlideShuttle decks.
 
-Every rule is expressed in em, ratios or colour maths, so it applies to any writing system.
-Warnings flag readability risks; hints flag contextual choices that need a human look.
+Every typography and color rule uses ems, ratios, or WCAG contrast math so it works across
+all writing systems. Motion rules enforce SlideShuttle's static-first editorial standard:
+zero animations by default, and strict bans on flashy effects even when motion is requested.
 """
 import colorsys
 import copy
@@ -12,9 +13,17 @@ MAX_MEASURE_EM = 32          # multi-line text wider than ~30em is hard to track
 MIN_BODY_LEADING = 1.25      # below 40px, multi-line text needs at least this line-height ratio
 MIN_TITLE_LEADING = 1.05     # 40-72px multi-line headings
 MAX_TEXT_SIZES = 5           # distinct reading sizes below 48px across the deck
+MAX_ACCENT_HUES = 2          # slide UI: one accent, plus at most one for a good/bad contrast
+MAX_CHART_HUES = 5           # data viz: allow up to 4-5 categorical series hues without rainbow clutter
 TITLE_TOLERANCE_PX = 4
+MAX_MOTION_STEPS = 2         # even when motion is explicitly requested, <= 2 click steps per slide
+MAX_MOTION_NODES = 4         # even when motion is explicitly requested, <= 4 Animate entries per slide
+
 CONTENT_TYPES = {None, 'content', 'contents'}
 INHERITED = ('color', 'font-size', 'font-weight')
+
+ALLOWED_SUBTLE_EFFECTS = {'appear', 'fade-in', 'disappear', 'fade-out'}
+ALLOWED_SUBTLE_TRANSITIONS = {'none', 'cut', 'fade'}
 
 NAMED = {'black': '#000000', 'white': '#FFFFFF'}
 HEX_RE = re.compile(r'#[0-9A-Fa-f]{3,8}\b')
@@ -84,6 +93,7 @@ class Deck:
         self.entry = entry
         self.tokens, self.styles, self.components, self.slides = {}, {}, {}, []
         root = ET.parse(entry).getroot()
+        self.root = root
         self._collect(root)
         for node in root:
             if node.tag == 'Library' and 'src' in node.attrib:
@@ -140,12 +150,12 @@ class Deck:
         return root
 
 
-def walk(deck, elem, inherited, out, paints):
-    """Collect every Text with its inherited style, and every solid fill in paint order."""
+def walk(deck, elem, inherited, out, paints, carriers, grids):
+    """Collect every Text, solid fill, visual carrier type, and layout grid signature."""
     if elem.tag == 'Use':
         expanded = deck.expand(elem)
         if expanded is not None:
-            walk(deck, expanded, inherited, out, paints)
+            walk(deck, expanded, inherited, out, paints, carriers, grids)
         return
     if elem.tag in ('Notes', 'Animate'):
         return
@@ -165,15 +175,24 @@ def walk(deck, elem, inherited, out, paints):
                 computed['leading'] = float(lh)
             except ValueError:
                 pass
+    if css.get('grid-template-columns'):
+        grids.append(re.sub(r'\s+', ' ', css['grid-template-columns'].strip()))
+    if elem.tag in ('Chart', 'Table', 'Image', 'Icon', 'Path'):
+        carriers.add(elem.tag)
+    elif elem.tag == 'Shape':
+        shape = elem.attrib.get('shape', 'rect')
+        w, h = px(css.get('width')), px(css.get('height'))
+        # Count meaningful visual shapes (diagrams, badges, arrows, circles), not 1-8px hairline rules.
+        if shape not in ('rect', 'line') or (w and h and w >= 24 and h >= 24):
+            carriers.add('Diagram')
     paint = css.get('background') or css.get('background-color')
     if paint and 'id' in elem.attrib:
-        # None marks a gradient or image fill: text over it cannot be judged here
         paints.append((elem.attrib['id'], parse_color(paint), len(out)))
     if elem.tag == 'Text':
         out.append((elem, computed, css))
         return
     for child in elem:
-        walk(deck, child, computed, out, paints)
+        walk(deck, child, computed, out, paints, carriers, grids)
 
 
 def backdrop(index, center, paints, nodes, slide_bg):
@@ -193,30 +212,37 @@ def backdrop(index, center, paints, nodes, slide_bg):
 
 
 def colors_in(deck):
-    """Every concrete colour the deck paints with."""
-    found = []
-    def scan(value):
+    """Return (ui_colors, chart_colors) so multi-series charts are audited separately from UI chrome."""
+    ui_found, chart_found = [], []
+    def scan_into(target, value):
         value = deck.resolve(value or '')
         for hit in HEX_RE.findall(value) + [m.group(0) for m in RGBA_RE.finditer(value)]:
             c = parse_color(hit)
             if c:
-                found.append(c)
+                target.append(c)
     for css in deck.styles.values():
-        scan(css)
+        parsed = parse_css(css)
+        for k, v in parsed.items():
+            scan_into(chart_found if k == 'chart-colors' else ui_found, v)
     for slide in deck.slides:
-        scan(slide.attrib.get('background'))
+        scan_into(ui_found, slide.attrib.get('background'))
         for node in slide.iter():
-            scan(node.attrib.get('style'))
-            for key in ('color', 'colors'):
-                scan(node.attrib.get(key))
-            if node.tag == 'Use':
-                for key, value in node.attrib.items():
-                    if key not in ('id', 'component'):
-                        scan(value)
+            if node.tag in ('Chart', 'Series'):
+                parsed = parse_css(node.attrib.get('style'))
+                for k, v in parsed.items():
+                    scan_into(chart_found if k == 'chart-colors' else ui_found, v)
+                for key in ('color', 'colors', 'target-color'):
+                    scan_into(chart_found, node.attrib.get(key))
+            else:
+                scan_into(ui_found, node.attrib.get('style'))
+                if node.tag == 'Use':
+                    for key, value in node.attrib.items():
+                        if key not in ('id', 'component'):
+                            scan_into(ui_found, value)
     for comp in deck.components.values():
         for node in comp.iter():
-            scan(node.attrib.get('style'))
-    return found
+            scan_into(ui_found, node.attrib.get('style'))
+    return ui_found, chart_found
 
 
 def accent_hues(colors):
@@ -239,12 +265,20 @@ def accent_hues(colors):
     return [round(sum(c) / len(c)) for c in clusters]
 
 
-def audit_visual(entry, check):
+def _transition_kind(value):
+    if not value:
+        return None
+    parts = value.strip().lower().split()
+    return parts[0] if parts else None
+
+
+def audit_visual(entry, check, allow_motion=False):
     warnings, hints = [], []
+    rhythm = []
     try:
         deck = Deck(entry)
     except (ET.ParseError, OSError):
-        return warnings, hints
+        return warnings, hints, rhythm
     pages = {p['id']: {n['id']: n for n in p.get('nodes', [])} for p in (check or {}).get('pages', [])}
     sizes = set()
     title_anchor = None
@@ -253,26 +287,154 @@ def audit_visual(entry, check):
         destination = hints if code in {'missing_title', 'title_position_shift', 'type_scale_sprawl'} else warnings
         destination.append({'code': code, 'page': page, 'nodeId': node, 'message': message})
 
+    def hint(code, page, node, message):
+        hints.append({'code': code, 'page': page, 'nodeId': node, 'message': message})
+
+    # Deck-level transition restraint
+    deck_tr = _transition_kind(deck.root.attrib.get('transition'))
+    if deck_tr and deck_tr not in ALLOWED_SUBTLE_TRANSITIONS:
+        warn(
+            'flashy_transition',
+            'deck',
+            'Deck',
+            f'Deck sets transition="{deck.root.attrib.get("transition")}". Remove flashy transitions; omit transition by default (or use subtle fade only if requested).',
+        )
+    elif deck_tr and deck_tr != 'none' and not allow_motion:
+        hint(
+            'default_transition_set',
+            'deck',
+            'Deck',
+            f'Deck sets transition="{deck.root.attrib.get("transition")}". Omit transition for static-first decks unless the user asked for transitions.',
+        )
+
+    text_only_streak = []
+    layout_streak = []
+
     for slide in deck.slides:
         sid = slide.attrib.get('id')
+        stype = slide.attrib.get('type')
         nodes = pages.get(sid, {})
         bg = parse_color(slide.attrib.get('background'))
-        texts, paints = [], []
+        texts, paints, carriers, grids = [], [], set(), []
         for child in slide:
-            walk(deck, child, {}, texts, paints)
+            walk(deck, child, {}, texts, paints, carriers, grids)
         slide_bg = bg if bg and bg[3] == 1 else None
+
+        # Slide-level motion restraint
+        slide_tr = _transition_kind(slide.attrib.get('transition'))
+        if slide_tr and slide_tr not in ALLOWED_SUBTLE_TRANSITIONS:
+            warn(
+                'flashy_transition',
+                sid,
+                sid,
+                f'Slide "{sid}" uses flashy transition="{slide.attrib.get("transition")}". Remove slide transitions unless explicitly requested.',
+            )
+
+        animates = slide.findall('Animate')
+        click_steps = sum(1 for a in animates if a.attrib.get('trigger', 'click') == 'click')
+        if animates:
+            if not allow_motion:
+                warn(
+                    'unrequested_animation',
+                    sid,
+                    sid,
+                    f'Slide "{sid}" has {len(animates)} <Animate> tag(s), but decks are static-first by default. Remove animations and use progressive static slides if step-by-step reveal is needed (or pass --allow-motion when explicitly requested).',
+                )
+            else:
+                if click_steps > MAX_MOTION_STEPS or len(animates) > MAX_MOTION_NODES:
+                    warn(
+                        'excessive_animation_steps',
+                        sid,
+                        sid,
+                        f'Slide "{sid}" has {len(animates)} animations ({click_steps} click steps). Keep <= {MAX_MOTION_STEPS} clicks and <= {MAX_MOTION_NODES} animations, or split into static slides.',
+                    )
+            for anim in animates:
+                eff = (anim.attrib.get('effect') or '').strip().lower()
+                if eff and eff not in ALLOWED_SUBTLE_EFFECTS:
+                    warn(
+                        'flashy_animation',
+                        sid,
+                        anim.attrib.get('target', 'Animate'),
+                        f'Slide "{sid}" uses distracting animation effect="{eff}". Never use fly-in/wipe-in/zoom-in/spin/motion-path; restrict motion to subtle appear/fade-in.',
+                    )
+
+        # Table border craft check
+        for tbl in slide.iter('Table'):
+            tcss = deck.own_style(tbl)
+            if 'border' not in tcss and 'border-width' not in tcss:
+                hint(
+                    'boxed_table_grid',
+                    sid,
+                    tbl.attrib.get('id', 'Table'),
+                    f'Table "{tbl.attrib.get("id", "Table")}" uses the default full box grid. Prefer border:0 solid #000 on <Table> with hairline horizontal row borders for a cleaner editorial look.',
+                )
+
+        # Track deck visual rhythm across content slides
+        is_content = stype in CONTENT_TYPES
+        if is_content:
+            if not carriers:
+                text_only_streak.append(sid)
+            else:
+                if len(text_only_streak) >= 3:
+                    hint(
+                        'consecutive_text_only_slides',
+                        text_only_streak[-1],
+                        text_only_streak[-1],
+                        f'Slides {", ".join(text_only_streak)} have no visual carrier (Chart, Table, Diagram, Icon, Image, or Path). Break monotony with visual proof.',
+                    )
+                text_only_streak = []
+            sig = '|'.join(grids) if grids else 'stack'
+            if layout_streak and layout_streak[-1][1] == sig:
+                layout_streak.append((sid, sig))
+            else:
+                if len(layout_streak) >= 3:
+                    ids = [x[0] for x in layout_streak]
+                    hint(
+                        'repetitive_layout_streak',
+                        ids[-1],
+                        ids[-1],
+                        f'Slides {", ".join(ids)} share the same layout grid ("{layout_streak[0][1]}"). Vary visual composition across consecutive slides.',
+                    )
+                layout_streak = [(sid, sig)]
+        else:
+            if len(text_only_streak) >= 3:
+                hint(
+                    'consecutive_text_only_slides',
+                    text_only_streak[-1],
+                    text_only_streak[-1],
+                    f'Slides {", ".join(text_only_streak)} have no visual carrier (Chart, Table, Diagram, Icon, Image, or Path). Break monotony with visual proof.',
+                )
+            text_only_streak = []
+            if len(layout_streak) >= 3:
+                ids = [x[0] for x in layout_streak]
+                hint(
+                    'repetitive_layout_streak',
+                    ids[-1],
+                    ids[-1],
+                    f'Slides {", ".join(ids)} share the same layout grid ("{layout_streak[0][1]}"). Vary visual composition across consecutive slides.',
+                )
+            layout_streak = []
+
+        rhythm.append({
+            'id': sid,
+            'type': stype or 'content',
+            'background': slide.attrib.get('background'),
+            'visualCarriers': sorted(carriers),
+            'grid': '|'.join(grids) if grids else 'stack',
+            'animations': len(animates),
+        })
 
         title = next((t for t in texts if t[0].attrib.get('id') == 'title'), None)
         if title is None:
-            warn('missing_title', sid, sid, f'Slide "{sid}" has no <Text id="title">. Add one if a visible title helps; image-only and section slides may omit it. outline.md uses this id when present.')
-        elif slide.attrib.get('type') in CONTENT_TYPES and 'title' in nodes:
+            warn('missing_title', sid, sid, f'Slide "{sid}" has no <Text id="title">. Every page needs a claim title; outline.md is built from it.')
+        elif is_content and 'title' in nodes:
             rect = nodes['title']['rect']
             if title_anchor is None:
                 title_anchor = (sid, rect['x'], rect['y'])
             elif abs(rect['x'] - title_anchor[1]) > TITLE_TOLERANCE_PX or abs(rect['y'] - title_anchor[2]) > TITLE_TOLERANCE_PX:
-                warn('title_position_shift', sid, 'title', f'Title starts at ({rect["x"]:.0f}, {rect["y"]:.0f}) but "{title_anchor[0]}" starts at ({title_anchor[1]:.0f}, {title_anchor[2]:.0f}). Check whether this is an intentional layout change.')
+                warn('title_position_shift', sid, 'title', f'Title starts at ({rect["x"]:.0f}, {rect["y"]:.0f}) but "{title_anchor[0]}" starts at ({title_anchor[1]:.0f}, {title_anchor[2]:.0f}). Keep content-page titles on one anchor so they do not jump between slides.')
         if slide.find('Notes') is None:
-            hints.append({'code': 'missing_notes', 'page': sid, 'nodeId': sid, 'message': f'Slide "{sid}" has no <Notes>. What was cut from the canvas belongs in the speaker notes.'})
+            hint('missing_notes', sid, sid, f'Slide "{sid}" has no <Notes>. What was cut from the canvas belongs in the speaker notes.')
 
         for index, (elem, style, own) in enumerate(texts):
             nid = elem.attrib.get('id', 'Text')
@@ -284,7 +446,7 @@ def audit_visual(entry, check):
                 if span_size:
                     sizes.add(span_size)
             if 'height' in own:
-                hints.append({'code': 'text_fixed_height', 'page': sid, 'nodeId': nid, 'message': f'Text "{nid}" has a fixed height. Let text size itself and give the remaining space to a flex-grow body; fixed heights cause empty bands and overflow.'})
+                hint('text_fixed_height', sid, nid, f'Text "{nid}" has a fixed height. Let text size itself and give the remaining space to a flex-grow body; fixed heights cause empty bands and overflow.')
             node = nodes.get(nid)
             lines = (node or {}).get('lineCount') or 0
             breaks = sum(1 for _ in elem.iter('br'))
@@ -300,7 +462,6 @@ def audit_visual(entry, check):
             background = None
             if node:
                 r = node['rect']
-                # Fills painted before this Text (including its own) carry an order <= index
                 background = backdrop(index, (r['x'] + r['width'] / 2, r['y'] + r['height'] / 2), paints, nodes, slide_bg)
             if fg and background and fg[3] > 0 and size:
                 ratio = contrast(over(fg, background), background)
@@ -310,11 +471,30 @@ def audit_visual(entry, check):
                 if ratio < floor:
                     warn('low_contrast', sid, nid, f'Text "{nid}" has {ratio:.1f}:1 contrast against its background (needs {floor}:1 at {size:g}px). Demote secondary text with size and position, not by fading it.')
 
+    if len(text_only_streak) >= 3:
+        hint(
+            'consecutive_text_only_slides',
+            text_only_streak[-1],
+            text_only_streak[-1],
+            f'Slides {", ".join(text_only_streak)} have no visual carrier (Chart, Table, Diagram, Icon, Image, or Path). Break monotony with visual proof.',
+        )
+    if len(layout_streak) >= 3:
+        ids = [x[0] for x in layout_streak]
+        hint(
+            'repetitive_layout_streak',
+            ids[-1],
+            ids[-1],
+            f'Slides {", ".join(ids)} share the same layout grid ("{layout_streak[0][1]}"). Vary visual composition across consecutive slides.',
+        )
+
     reading = sorted(s for s in sizes if s < 48)
     if len(reading) > MAX_TEXT_SIZES:
-        warn('type_scale_sprawl', 'deck', 'deck', f'The deck uses {len(reading)} reading sizes below 48px ({", ".join(f"{s:g}" for s in reading)}). Check that the sizes have distinct roles and shared styles; additional levels may be appropriate.')
-    hues = accent_hues(colors_in(deck))
-    if len(hues) > 2:
-        hints.append({'code': 'palette_review', 'page': 'deck', 'nodeId': 'deck',
-                      'message': f'The source palette defines {len(hues)} saturated hues. Check that category, status and brand colours have consistent roles; multiple hues are allowed and are not a failure.'})
-    return warnings, hints
+        warn('type_scale_sprawl', 'deck', 'deck', f'The deck uses {len(reading)} reading sizes below 48px ({", ".join(f"{s:g}" for s in reading)}). Keep at most {MAX_TEXT_SIZES} steps and reuse them through Style.')
+    ui_colors, chart_colors = colors_in(deck)
+    hues = accent_hues(ui_colors)
+    if len(hues) > MAX_ACCENT_HUES:
+        hint('palette_review', 'deck', 'deck', f'Slide UI paints with {len(hues)} saturated hues (≈{", ".join(f"{h}°" for h in hues)}). Check that brand, category, and status colours have consistent roles.')
+    chart_hues = accent_hues(chart_colors)
+    if len(chart_hues) > MAX_CHART_HUES:
+        hint('chart_palette_review', 'deck', 'deck', f'Charts use {len(chart_hues)} saturated hues (recommended <= {MAX_CHART_HUES}). Prefer spotlight grey + 1 accent or a restrained 3-4 color categorical palette.')
+    return warnings, hints, rhythm

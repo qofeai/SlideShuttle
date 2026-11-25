@@ -33,8 +33,10 @@ pub(crate) fn layout_with_text(
         tree.disable_rounding();
         let mut mapping = BTreeMap::new();
         let mut computed = BTreeMap::new();
+        let (family, fallback) = crate::text::parse_font_family(&deck.font_family)?;
         let base = TextStyle {
-            family: deck.font_family.clone(),
+            family,
+            fallback,
             ..TextStyle::default()
         };
         let roots = slide

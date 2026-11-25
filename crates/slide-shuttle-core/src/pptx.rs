@@ -609,7 +609,7 @@ fn write_item(
             plot,
             legend,
             title,
-            ..
+            primitives,
         } => {
             shared.charts += 1;
             let n = shared.charts;
@@ -645,11 +645,19 @@ fn write_item(
                 format!("{R}/chart"),
                 format!("../charts/chart{n}.xml"),
             ));
-            format!(
+            let mut out = format!(
                 "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{ident}\" name=\"d:{}\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm>{}</p:xfrm><a:graphic><a:graphicData uri=\"{C}\"><c:chart xmlns:c=\"{C}\" r:id=\"{rel}\"/></a:graphicData></a:graphic></p:graphicFrame>",
                 xml(&item.id),
                 off_ext(item.rect)
-            )
+            );
+            // Export guided target reference line & label as editable native overlay shapes.
+            for prim in primitives
+                .iter()
+                .filter(|p| p.id.ends_with("/target/line") || p.id.ends_with("/target/label"))
+            {
+                out.push_str(&write_item(prim, id, pkg, rels, shared)?);
+            }
+            out
         }
         Draw::Group => return Err(invalid("unexpected nested group")),
         _ => {
@@ -990,12 +998,12 @@ fn skeleton(pkg: &mut Package, family: &str, layouts: &[Option<PageType>]) {
         ("lt1", "FFFFFF"),
         ("dk2", "334155"),
         ("lt2", "F1F5F9"),
-        ("accent1", "2563EB"),
-        ("accent2", "10B981"),
-        ("accent3", "F59E0B"),
-        ("accent4", "8B5CF6"),
-        ("accent5", "EC4899"),
-        ("accent6", "06B6D4"),
+        ("accent1", "1D4ED8"),
+        ("accent2", "0D9488"),
+        ("accent3", "D97706"),
+        ("accent4", "64748B"),
+        ("accent5", "4F46E5"),
+        ("accent6", "BE123C"),
         ("hlink", "2563EB"),
         ("folHlink", "7C3AED"),
     ] {
